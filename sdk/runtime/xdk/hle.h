@@ -156,6 +156,6 @@ inline float ArgF(const A& a, int i) {
 }
 inline float GF(uint32_t va) {
     float f;
-    std::memcpy(&f, ::kernel::HostPtr(va), 4);
+    f = ::kernel::RF32(va);
     return f;
 }

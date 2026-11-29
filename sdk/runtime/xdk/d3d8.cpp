@@ -189,8 +189,8 @@ void UpdateViewportConstants() {
         W32(p + 4, v.y);
         W32(p + 8, v.w);
         W32(p + 12, v.h);
-        std::memcpy(HostPtr(p + 16), &v.min_z, 4);
-        std::memcpy(HostPtr(p + 20), &v.max_z, 4);
+        WF32(p + 16, v.min_z);
+        WF32(p + 20, v.max_z);
     }
 }
 
@@ -292,14 +292,14 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
     SetDev(kDevBackBuffer, g_buffers[1]);
     SetDev(kDevFrontBuffer, g_buffers[1]);
     float one = 1.0f, zs = g_depth && (R32(g_depth + 12) >> 8 & 0xFF) == 0x30 ? 65535.0f : 16777215.0f;
-    std::memcpy(HostPtr(kDevice + kDevSuperX), &one, 4);
-    std::memcpy(HostPtr(kDevice + kDevSuperY), &one, 4);
-    std::memcpy(HostPtr(kDevice + kDevZScale), &zs, 4);
+    WF32(kDevice + kDevSuperX, one);
+    WF32(kDevice + kDevSuperY, one);
+    WF32(kDevice + kDevZScale, zs);
     // fields the library's init sets that inlined library code and the default states read
     if (XDK_CDevice_AutoDepth != xdk::kUnknown) SetDev(XDK_CDevice_AutoDepth, g_depth);
     if (XDK_CDevice_BackBufferScale != xdk::kUnknown) {
-        std::memcpy(HostPtr(kDevice + XDK_CDevice_BackBufferScale), &one, 4);
-        std::memcpy(HostPtr(kDevice + XDK_CDevice_BackBufferScale + 4), &one, 4);
+        WF32(kDevice + XDK_CDevice_BackBufferScale, one);
+        WF32(kDevice + XDK_CDevice_BackBufferScale + 4, one);
     }
     // 60 Hz, widescreen
     if (XDK_CDevice_DisplayFlags != xdk::kUnknown) SetDev(XDK_CDevice_DisplayFlags, 0x400000 | (app::Widescreen() ? 0x10000 : 0));
@@ -650,12 +650,12 @@ HLE_STDCALL(D3DDevice_SetTransform, 2) {
     if (t >= 10) return 0;
     std::memcpy(HostPtr(kDevice + kDevTransforms + t * 64), HostPtr(a[1]), 64);
     uint32_t pc = t < 2 ? t + 2 : t < 6 ? t + 14 : t + 250;
-    std::memcpy(g_state.transforms[pc].data(), HostPtr(a[1]), 64);
+    ReadLE32(g_state.transforms[pc].data(), a[1], 16);
     return 0;
 }
 
 HLE_STDCALL(D3DDevice_SetMaterial, 1) {
-    std::memcpy(g_state.material.data(), HostPtr(a[0]), 17 * 4);
+    ReadLE32(g_state.material.data(), a[0], 17);
     return 0;
 }
 
@@ -664,7 +664,7 @@ HLE_WRAP(D3DDevice_SetLight, 2) {
     uint32_t i = a[0], l = a[1];
     if (i < 8 && l) {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
-        std::memcpy(g_state.lights[i].data(), HostPtr(l), 26 * 4);
+        ReadLE32(g_state.lights[i].data(), l, 26);
     }
 }
 HLE_WRAP(D3DDevice_LightEnable, 2) {
@@ -820,25 +820,25 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
     uint32_t reg = a[0];
-    if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+    if (reg < 192) ReadLE32(g_state.vsc[reg].data(), a[1], 4);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1, 0) {
     uint32_t reg = a[0];
-    if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
+    if (reg < 192) ReadLE32(g_state.vsc[reg].data(), a[1], 4);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant4, 0) {
     uint32_t reg = a[0], src = a[1];
-    for (uint32_t i = 0; i < 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+    for (uint32_t i = 0; i < 4 && reg + i < 192; i++) ReadLE32(g_state.vsc[reg + i].data(), src + i * 16, 4);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
     uint32_t reg = a[0], src = a[1], dwords = a[2];
-    for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
+    for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) ReadLE32(g_state.vsc[reg + i].data(), src + i * 16, 4);
     return 0;
 }
 
@@ -860,7 +860,7 @@ HLE_STDCALL(D3DDevice_SetShaderConstantMode, 1) {
 HLE_STDCALL(D3DDevice_CreatePixelShader, 2) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     auto ps = std::make_shared<gpu::PixelShader>();
-    std::memcpy(ps->def, HostPtr(a[0]), sizeof(ps->def));
+    ReadLE32(ps->def, a[0], sizeof(ps->def) / 4);
     uint32_t rec = mem::AllocSystem(16, 16);
     ps->handle = rec;
     g_ps[rec] = ps;
@@ -884,7 +884,8 @@ HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
     } else if (XDK_PixelShader_Definition != xdk::kUnknown) {
         // made by library code the title inlined: the object points at its definition, handles are reused
         static std::unordered_map<uint32_t, std::shared_ptr<gpu::PixelShader>> made;
-        const void* def = HostPtr(R32(a[0] + XDK_PixelShader_Definition));
+        uint32_t def[sizeof(gpu::PixelShader::def) / 4];
+        ReadLE32(def, R32(a[0] + XDK_PixelShader_Definition), sizeof(def) / 4);
         auto& ps = made[a[0]];
         if (!ps || std::memcmp(ps->def, def, sizeof(ps->def))) {
             ps = std::make_shared<gpu::PixelShader>();
@@ -922,7 +923,7 @@ HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
 HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     uint32_t reg = a[0], src = a[1], n = a[2];
-    for (uint32_t i = 0; i < n && reg + i < 16; i++) std::memcpy(g_state.psc[reg + i].data(), HostPtr(src + i * 16), 16);
+    for (uint32_t i = 0; i < n && reg + i < 16; i++) ReadLE32(g_state.psc[reg + i].data(), src + i * 16, 4);
     gpu::ApplyPixelConstants(g_state, reg, n);
     return 0;
 }

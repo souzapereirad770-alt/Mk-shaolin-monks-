@@ -41,6 +41,21 @@ inline void st(uint8_t* p, U v) {
     std::memcpy(p, &v, sizeof(U));
 }
 
+// floats and doubles stored by the guest
+template <typename V, typename U>
+inline V ldf(const uint8_t* p) {
+    U u = ld<U>(p);
+    V v;
+    std::memcpy(&v, &u, sizeof(V));
+    return v;
+}
+template <typename V, typename U>
+inline void stf(uint8_t* p, V v) {
+    U u;
+    std::memcpy(&u, &v, sizeof(U));
+    st<U>(p, u);
+}
+
 // what X86_MEM16/32/64 and X86_MEMF32/F64 are on a swapping host: V is the value type, U the integer of
 // the same size that carries its bits. The codegen only reads one as a value and assigns one.
 template <typename V, typename U>

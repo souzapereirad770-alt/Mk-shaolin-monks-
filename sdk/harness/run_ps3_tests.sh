@@ -15,8 +15,11 @@ run "memoria nativa"          -I $R $H/test_mem_swap.cpp
 run "memoria com swap"        -DXBE_FORCE_SWAP -I $R $H/test_mem_swap.cpp
 run "atomicos nativos"        -I $R $H/test_atomics.cpp
 run "atomicos com swap"       -DXBE_FORCE_SWAP -I $R $H/test_atomics.cpp
+run "sse/mmx nativo"          -I $R $H/test_sse_mmx.cpp
+run "sse/mmx com swap"        -DXBE_FORCE_SWAP -I $R $H/test_sse_mmx.cpp
 run "enderecos compactos"     -DXBE_COMPACT_MEM -I $R $H/test_compact_mem.cpp $R/kernel/memory.cpp
 run "compactos + swap (PS3)"  -DXBE_COMPACT_MEM -DXBE_FORCE_SWAP -I $R $H/test_compact_mem.cpp $R/kernel/memory.cpp
+run "acesso do kernel (PS3)"  -DXBE_COMPACT_MEM -DXBE_FORCE_SWAP -I $R $H/test_guest_access.cpp $R/kernel/memory.cpp
 rm -rf "$T"
 [ $fail -eq 0 ] && echo "tudo ok" || echo "ha falhas"
 exit $fail

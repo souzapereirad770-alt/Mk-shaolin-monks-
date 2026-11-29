@@ -246,16 +246,43 @@ constexpr T sat(int64_t v) {
 static_assert(sat<int16_t>(-300) == -300 && sat<int16_t>(40000) == 32767 && sat<int8_t>(-5) == -5);
 
 // lane wise helpers on 64 bit MMX values
+// lane 0 is always the low bits, whatever the host byte order (no memcpy between the 64 bit value and lanes)
+template <typename T>
+inline void mmx_unpack(T* out, uint64_t v) {
+    constexpr int n = 8 / sizeof(T);
+    for (int i = 0; i < n; i++) out[i] = T(v >> (i * 8 * sizeof(T)));
+}
+template <typename T>
+inline uint64_t mmx_pack(const T* in) {
+    constexpr int n = 8 / sizeof(T);
+    uint64_t v = 0;
+    for (int i = 0; i < n; i++) v |= uint64_t(typename std::make_unsigned<T>::type(in[i])) << (i * 8 * sizeof(T));
+    return v;
+}
 template <typename T, typename F>
 inline uint64_t mmx_map2(uint64_t a, uint64_t b, F f) {
     constexpr int n = 8 / sizeof(T);
     T x[n], y[n], r[n];
-    std::memcpy(x, &a, 8);
-    std::memcpy(y, &b, 8);
+    mmx_unpack(x, a);
+    mmx_unpack(y, b);
     for (int i = 0; i < n; i++) r[i] = T(f(x[i], y[i]));
-    uint64_t out;
-    std::memcpy(&out, r, 8);
-    return out;
+    return mmx_pack(r);
+}
+
+// SSE: u[i] is lane i (lane 0 = lowest address) on every host. Whole register and 64 bit half access go through
+// these, so a big endian host swaps per lane and never reads the union as q[].
+inline X86Xmm x86_ld_xmm(const uint8_t* p) {
+    X86Xmm v;
+    for (int i = 0; i < 4; i++) v.u[i] = xbe::ld<uint32_t>(p + 4 * i);
+    return v;
+}
+inline void x86_st_xmm(uint8_t* p, const X86Xmm& v) {
+    for (int i = 0; i < 4; i++) xbe::st<uint32_t>(p + 4 * i, v.u[i]);
+}
+inline uint64_t x86_xq_get(const X86Xmm& x, int i) { return uint64_t(x.u[2 * i]) | (uint64_t(x.u[2 * i + 1]) << 32); }
+inline void x86_xq_set(X86Xmm& x, int i, uint64_t v) {
+    x.u[2 * i] = uint32_t(v);
+    x.u[2 * i + 1] = uint32_t(v >> 32);
 }
 
 // rep movs: element by element semantics, fast path when the ranges cannot interfere

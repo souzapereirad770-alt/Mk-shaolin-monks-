@@ -65,6 +65,20 @@ inline uint16_t R16(uint32_t va) { return xbe::ld<uint16_t>(XBE_HOST_B(g_base, v
 inline void W16(uint32_t va, uint16_t v) { xbe::st<uint16_t>(XBE_HOST_B(g_base, va), v); }
 inline uint64_t R64(uint32_t va) { return xbe::ld<uint64_t>(XBE_HOST_B(g_base, va)); }
 inline void W64(uint32_t va, uint64_t v) { xbe::st<uint64_t>(XBE_HOST_B(g_base, va), v); }
+inline float RF32(uint32_t va) { return xbe::ldf<float, uint32_t>(XBE_HOST_B(g_base, va)); }
+inline void WF32(uint32_t va, float f) { xbe::stf<float, uint32_t>(XBE_HOST_B(g_base, va), f); }
+inline double RF64(uint32_t va) { return xbe::ldf<double, uint64_t>(XBE_HOST_B(g_base, va)); }
+// n 32 bit values (floats included) from guest memory into a host array, each in host byte order
+inline void ReadLE32(void* dst, uint32_t va, size_t n) {
+    if (!XBE_SWAP_MEM) {
+        std::memcpy(dst, XBE_HOST_B(g_base, va), n * 4);
+        return;
+    }
+    for (size_t i = 0; i < n; i++) {
+        const uint32_t v = xbe::ld<uint32_t>(XBE_HOST_B(g_base, va + uint32_t(i * 4)));
+        std::memcpy(static_cast<uint8_t*>(dst) + i * 4, &v, 4);
+    }
+}
 inline void* HostPtr(uint32_t va) { return XBE_HOST_B(g_base, va); }
 
 // ANSI_STRING / OBJECT_STRING: USHORT Length, USHORT MaximumLength, PCHAR Buffer

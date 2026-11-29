@@ -246,7 +246,7 @@ bool CodeGen::EmitSse(uint32_t va, const ZydisDecodedInstruction& in, const Zydi
     // 128 bit source as an X86Xmm expression
     auto src128 = [&]() -> std::string {
         if (s >= 0) return F("ctx.xmm[%d]", s);
-        return "*X86_PTR(X86Xmm, ea)";
+        return "x86_ld_xmm(X86_PTR(uint8_t, ea))";
     };
     auto srcf0 = [&]() -> std::string {
         if (s >= 0) return F("ctx.xmm[%d].f[0]", s);
@@ -287,7 +287,7 @@ bool CodeGen::EmitSse(uint32_t va, const ZydisDecodedInstruction& in, const Zydi
         case ZYDIS_MNEMONIC_MOVDQA:
         case ZYDIS_MNEMONIC_MOVDQU:
             if (d >= 0) emit(F("ctx.xmm[%d] = %s;", d, src128().c_str()));
-            else emit(F("*X86_PTR(X86Xmm, ea) = ctx.xmm[%d];", s));
+            else emit(F("x86_st_xmm(X86_PTR(uint8_t, ea), ctx.xmm[%d]);", s));
             return true;
         case ZYDIS_MNEMONIC_MOVSS:
             if (d >= 0 && s >= 0) emit(F("ctx.xmm[%d].f[0] = ctx.xmm[%d].f[0];", d, s));
@@ -295,15 +295,15 @@ bool CodeGen::EmitSse(uint32_t va, const ZydisDecodedInstruction& in, const Zydi
             else emit(F("X86_MEM32(ea) = ctx.xmm[%d].u[0];", s));
             return true;
         case ZYDIS_MNEMONIC_MOVLPS:
-            if (d >= 0) emit(F("ctx.xmm[%d].q[0] = X86_MEM64(ea);", d));
-            else emit(F("X86_MEM64(ea) = ctx.xmm[%d].q[0];", s));
+            if (d >= 0) emit(F("x86_xq_set(ctx.xmm[%d], 0, X86_MEM64(ea));", d));
+            else emit(F("X86_MEM64(ea) = x86_xq_get(ctx.xmm[%d], 0);", s));
             return true;
         case ZYDIS_MNEMONIC_MOVHPS:
-            if (d >= 0) emit(F("ctx.xmm[%d].q[1] = X86_MEM64(ea);", d));
-            else emit(F("X86_MEM64(ea) = ctx.xmm[%d].q[1];", s));
+            if (d >= 0) emit(F("x86_xq_set(ctx.xmm[%d], 1, X86_MEM64(ea));", d));
+            else emit(F("X86_MEM64(ea) = x86_xq_get(ctx.xmm[%d], 1);", s));
             return true;
-        case ZYDIS_MNEMONIC_MOVLHPS: emit(F("ctx.xmm[%d].q[1] = ctx.xmm[%d].q[0];", d, s)); return true;
-        case ZYDIS_MNEMONIC_MOVHLPS: emit(F("ctx.xmm[%d].q[0] = ctx.xmm[%d].q[1];", d, s)); return true;
+        case ZYDIS_MNEMONIC_MOVLHPS: emit(F("x86_xq_set(ctx.xmm[%d], 1, x86_xq_get(ctx.xmm[%d], 0));", d, s)); return true;
+        case ZYDIS_MNEMONIC_MOVHLPS: emit(F("x86_xq_set(ctx.xmm[%d], 0, x86_xq_get(ctx.xmm[%d], 1));", d, s)); return true;
         case ZYDIS_MNEMONIC_ANDPS:
         case ZYDIS_MNEMONIC_ANDNPS:
         case ZYDIS_MNEMONIC_ORPS:
@@ -343,7 +343,7 @@ bool CodeGen::EmitSse(uint32_t va, const ZydisDecodedInstruction& in, const Zydi
         case ZYDIS_MNEMONIC_CVTPS2PI:
         case ZYDIS_MNEMONIC_CVTTPS2PI: {
             const char* fn = m == ZYDIS_MNEMONIC_CVTPS2PI ? "sse_cvt" : "sse_cvtt";
-            std::string src = s >= 0 ? F("ctx.xmm[%d]", s) : "*X86_PTR(X86Xmm, ea)";
+            std::string src = s >= 0 ? F("ctx.xmm[%d]", s) : "x86_ld_xmm(X86_PTR(uint8_t, ea))";
             emit(F("X86Xmm v = %s; ctx.mm[%d] = (uint64_t)(uint32_t)%s(v.f[0]) | ((uint64_t)(uint32_t)%s(v.f[1]) << 32);",
                    src.c_str(), MmIndex(ops[0]), fn, fn));
             return true;
@@ -462,12 +462,12 @@ bool CodeGen::EmitMmx(uint32_t va, const ZydisDecodedInstruction& in, const Zydi
         case ZYDIS_MNEMONIC_PSLLQ: emit(F("uint64_t n = %s; %s = n >= 64 ? 0 : %s << n;", src.c_str(), D.c_str(), D.c_str())); return true;
         case ZYDIS_MNEMONIC_PSRLQ: emit(F("uint64_t n = %s; %s = n >= 64 ? 0 : %s >> n;", src.c_str(), D.c_str(), D.c_str())); return true;
         case ZYDIS_MNEMONIC_PMADDWD:
-            emit(F("int16_t a[4], b[4]; uint64_t x = %s, y = %s; std::memcpy(a, &x, 8); std::memcpy(b, &y, 8); "
+            emit(F("int16_t a[4], b[4]; uint64_t x = %s, y = %s; mmx_unpack(a, x); mmx_unpack(b, y); "
                    "int32_t r0 = a[0] * b[0] + a[1] * b[1], r1 = a[2] * b[2] + a[3] * b[3]; %s = (uint64_t)(uint32_t)r0 | ((uint64_t)(uint32_t)r1 << 32);",
                    D.c_str(), src.c_str(), D.c_str()));
             return true;
         case ZYDIS_MNEMONIC_PSADBW:
-            emit(F("uint8_t a[8], b[8]; uint64_t x = %s, y = %s; std::memcpy(a, &x, 8); std::memcpy(b, &y, 8); uint32_t s = 0; "
+            emit(F("uint8_t a[8], b[8]; uint64_t x = %s, y = %s; mmx_unpack(a, x); mmx_unpack(b, y); uint32_t s = 0; "
                    "for (int i = 0; i < 8; i++) s += a[i] > b[i] ? a[i] - b[i] : b[i] - a[i]; %s = s;",
                    D.c_str(), src.c_str(), D.c_str()));
             return true;
@@ -480,27 +480,27 @@ bool CodeGen::EmitMmx(uint32_t va, const ZydisDecodedInstruction& in, const Zydi
             int sz = (m == ZYDIS_MNEMONIC_PUNPCKLBW || m == ZYDIS_MNEMONIC_PUNPCKHBW) ? 1
                      : (m == ZYDIS_MNEMONIC_PUNPCKLWD || m == ZYDIS_MNEMONIC_PUNPCKHWD) ? 2 : 4;
             bool hi = m == ZYDIS_MNEMONIC_PUNPCKHBW || m == ZYDIS_MNEMONIC_PUNPCKHWD || m == ZYDIS_MNEMONIC_PUNPCKHDQ;
-            emit(F("uint8_t a[8], b[8], r[8]; uint64_t x = %s, y = %s; std::memcpy(a, &x, 8); std::memcpy(b, &y, 8); "
+            emit(F("uint8_t a[8], b[8], r[8]; uint64_t x = %s, y = %s; mmx_unpack(a, x); mmx_unpack(b, y); "
                    "for (int i = 0; i < %d; i++) { std::memcpy(r + i * %d, a + %d + i * %d, %d); std::memcpy(r + i * %d + %d, b + %d + i * %d, %d); } "
-                   "std::memcpy(&%s, r, 8);",
+                   "%s = mmx_pack(r);",
                    D.c_str(), src.c_str(), 4 / sz, 2 * sz, hi ? 4 : 0, sz, sz, 2 * sz, sz, hi ? 4 : 0, sz, sz, D.c_str()));
             return true;
         }
         case ZYDIS_MNEMONIC_PACKSSWB:
         case ZYDIS_MNEMONIC_PACKUSWB:
-            emit(F("int16_t a[4], b[4]; %s r[8]; uint64_t x = %s, y = %s; std::memcpy(a, &x, 8); std::memcpy(b, &y, 8); "
-                   "for (int i = 0; i < 4; i++) { r[i] = sat<%s>(a[i]); r[i + 4] = sat<%s>(b[i]); } std::memcpy(&%s, r, 8);",
+            emit(F("int16_t a[4], b[4]; %s r[8]; uint64_t x = %s, y = %s; mmx_unpack(a, x); mmx_unpack(b, y); "
+                   "for (int i = 0; i < 4; i++) { r[i] = sat<%s>(a[i]); r[i + 4] = sat<%s>(b[i]); } %s = mmx_pack(r);",
                    m == ZYDIS_MNEMONIC_PACKSSWB ? "int8_t" : "uint8_t", D.c_str(), src.c_str(),
                    m == ZYDIS_MNEMONIC_PACKSSWB ? "int8_t" : "uint8_t", m == ZYDIS_MNEMONIC_PACKSSWB ? "int8_t" : "uint8_t", D.c_str()));
             return true;
         case ZYDIS_MNEMONIC_PACKSSDW:
-            emit(F("int32_t a[2], b[2]; int16_t r[4]; uint64_t x = %s, y = %s; std::memcpy(a, &x, 8); std::memcpy(b, &y, 8); "
-                   "r[0] = sat<int16_t>(a[0]); r[1] = sat<int16_t>(a[1]); r[2] = sat<int16_t>(b[0]); r[3] = sat<int16_t>(b[1]); std::memcpy(&%s, r, 8);",
+            emit(F("int32_t a[2], b[2]; int16_t r[4]; uint64_t x = %s, y = %s; mmx_unpack(a, x); mmx_unpack(b, y); "
+                   "r[0] = sat<int16_t>(a[0]); r[1] = sat<int16_t>(a[1]); r[2] = sat<int16_t>(b[0]); r[3] = sat<int16_t>(b[1]); %s = mmx_pack(r);",
                    D.c_str(), src.c_str(), D.c_str()));
             return true;
         case ZYDIS_MNEMONIC_PSHUFW: {
             int imm = int(ops[2].imm.value.u);
-            emit(F("uint16_t a[4], r[4]; uint64_t x = %s; std::memcpy(a, &x, 8); r[0] = a[%d]; r[1] = a[%d]; r[2] = a[%d]; r[3] = a[%d]; std::memcpy(&%s, r, 8);",
+            emit(F("uint16_t a[4], r[4]; uint64_t x = %s; mmx_unpack(a, x); r[0] = a[%d]; r[1] = a[%d]; r[2] = a[%d]; r[3] = a[%d]; %s = mmx_pack(r);",
                    src.c_str(), imm & 3, (imm >> 2) & 3, (imm >> 4) & 3, (imm >> 6) & 3, D.c_str()));
             return true;
         }
