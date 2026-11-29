@@ -14,22 +14,67 @@ typedef uint64_t __attribute__((aligned(1), may_alias)) x86_u64u;
 typedef float __attribute__((aligned(1), may_alias)) x86_f32u;
 typedef double __attribute__((aligned(1), may_alias)) x86_f64u;
 
-#define X86_MEM8(a) (*(uint8_t*)(base + (uint32_t)(a)))
+#define X86_MEM8(a) (*(uint8_t*)(XBE_HOST(a)))
 #if XBE_SWAP_MEM
 // big endian host: guest memory stays little endian, every access swaps (see x86_mem.h)
-#define X86_MEM16(a) (xbe::Ref<uint16_t, uint16_t>{base + (uint32_t)(a)})
-#define X86_MEM32(a) (xbe::Ref<uint32_t, uint32_t>{base + (uint32_t)(a)})
-#define X86_MEM64(a) (xbe::Ref<uint64_t, uint64_t>{base + (uint32_t)(a)})
-#define X86_MEMF32(a) (xbe::Ref<float, uint32_t>{base + (uint32_t)(a)})
-#define X86_MEMF64(a) (xbe::Ref<double, uint64_t>{base + (uint32_t)(a)})
+#define X86_MEM16(a) (xbe::Ref<uint16_t, uint16_t>{XBE_HOST(a)})
+#define X86_MEM32(a) (xbe::Ref<uint32_t, uint32_t>{XBE_HOST(a)})
+#define X86_MEM64(a) (xbe::Ref<uint64_t, uint64_t>{XBE_HOST(a)})
+#define X86_MEMF32(a) (xbe::Ref<float, uint32_t>{XBE_HOST(a)})
+#define X86_MEMF64(a) (xbe::Ref<double, uint64_t>{XBE_HOST(a)})
 #else
-#define X86_MEM16(a) (*(x86_u16u*)(base + (uint32_t)(a)))
-#define X86_MEM32(a) (*(x86_u32u*)(base + (uint32_t)(a)))
-#define X86_MEM64(a) (*(x86_u64u*)(base + (uint32_t)(a)))
-#define X86_MEMF32(a) (*(x86_f32u*)(base + (uint32_t)(a)))
-#define X86_MEMF64(a) (*(x86_f64u*)(base + (uint32_t)(a)))
+#define X86_MEM16(a) (*(x86_u16u*)(XBE_HOST(a)))
+#define X86_MEM32(a) (*(x86_u32u*)(XBE_HOST(a)))
+#define X86_MEM64(a) (*(x86_u64u*)(XBE_HOST(a)))
+#define X86_MEMF32(a) (*(x86_f32u*)(XBE_HOST(a)))
+#define X86_MEMF64(a) (*(x86_f64u*)(XBE_HOST(a)))
 #endif
-#define X86_PTR(T, a) ((T*)(base + (uint32_t)(a)))
+#define X86_PTR(T, a) ((T*)(XBE_HOST(a)))
+
+// ---- locked instructions ------------------------------------------------------------------------------------
+// Same meaning as the __atomic builtins, on guest (little endian) memory. On a swapping host the value in
+// memory is swapped, so loads/stores swap and add runs as a compare exchange loop. or/and/xor commute with
+// the swap and map straight to the builtin. The address must be naturally aligned (PPC lwarx/stwcx rule).
+template <typename T>
+struct x86_same {
+    using type = T;
+};
+template <typename T>
+inline T x86_al(T* p) {
+    return xbe::to_guest<T>(__atomic_load_n(p, __ATOMIC_SEQ_CST));
+}
+template <typename T>
+inline bool x86_cas(T* p, T* expected, typename x86_same<T>::type desired) {
+    T ex = xbe::to_guest<T>(*expected);
+    if (__atomic_compare_exchange_n(p, &ex, xbe::to_guest<T>(desired), false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return true;
+    *expected = xbe::to_guest<T>(ex);
+    return false;
+}
+template <typename T>
+inline T x86_xchg(T* p, typename x86_same<T>::type v) {
+    return xbe::to_guest<T>(__atomic_exchange_n(p, xbe::to_guest<T>(v), __ATOMIC_SEQ_CST));
+}
+template <typename T>
+inline T x86_fadd(T* p, typename x86_same<T>::type v) {
+    if (!XBE_SWAP_MEM) return __atomic_fetch_add(p, v, __ATOMIC_SEQ_CST);
+    T raw = __atomic_load_n(p, __ATOMIC_RELAXED);
+    for (;;) {
+        T next = xbe::to_guest<T>(T(xbe::to_guest<T>(raw) + v));
+        if (__atomic_compare_exchange_n(p, &raw, next, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) return xbe::to_guest<T>(raw);
+    }
+}
+template <typename T>
+inline T x86_for(T* p, typename x86_same<T>::type v) {
+    return xbe::to_guest<T>(__atomic_fetch_or(p, xbe::to_guest<T>(v), __ATOMIC_SEQ_CST));
+}
+template <typename T>
+inline T x86_fand(T* p, typename x86_same<T>::type v) {
+    return xbe::to_guest<T>(__atomic_fetch_and(p, xbe::to_guest<T>(v), __ATOMIC_SEQ_CST));
+}
+template <typename T>
+inline T x86_fxor(T* p, typename x86_same<T>::type v) {
+    return xbe::to_guest<T>(__atomic_fetch_xor(p, xbe::to_guest<T>(v), __ATOMIC_SEQ_CST));
+}
 
 #define X86_FUNC(name) extern "C" void name(X86Context& __restrict ctx, uint8_t* base)
 #define X86_EXTERN_FUNC(name) extern "C" void name(X86Context& __restrict ctx, uint8_t* base)
@@ -219,7 +264,7 @@ inline void x86_rep_movs(X86Context& ctx, uint8_t* base, uint32_t w) {
     if (!n) return;
     uint32_t bytes = n * w;
     if (!ctx.df && (ctx.edi - ctx.esi >= bytes || ctx.edi <= ctx.esi)) {
-        std::memmove(base + ctx.edi, base + ctx.esi, bytes);
+        std::memmove(XBE_HOST(ctx.edi), XBE_HOST(ctx.esi), bytes);
         ctx.esi += bytes;
         ctx.edi += bytes;
         ctx.ecx = 0;
@@ -227,7 +272,7 @@ inline void x86_rep_movs(X86Context& ctx, uint8_t* base, uint32_t w) {
     }
     int32_t d = ctx.df ? -int32_t(w) : int32_t(w);
     for (; n; n--) {
-        std::memcpy(base + ctx.edi, base + ctx.esi, w);
+        std::memcpy(XBE_HOST(ctx.edi), XBE_HOST(ctx.esi), w);
         ctx.esi += d;
         ctx.edi += d;
     }
@@ -238,7 +283,7 @@ inline void x86_rep_stos(X86Context& ctx, uint8_t* base, uint32_t w) {
     uint32_t n = ctx.ecx;
     if (!n) return;
     if (!ctx.df && w == 1) {
-        std::memset(base + ctx.edi, uint8_t(ctx.eax), n);
+        std::memset(XBE_HOST(ctx.edi), uint8_t(ctx.eax), n);
         ctx.edi += n;
         ctx.ecx = 0;
         return;
@@ -250,7 +295,7 @@ inline void x86_rep_stos(X86Context& ctx, uint8_t* base, uint32_t w) {
     else if (w == 2) xbe::st<uint16_t>(le, uint16_t(v));
     else le[0] = uint8_t(v);
     for (; n; n--) {
-        std::memcpy(base + ctx.edi, le, w);
+        std::memcpy(XBE_HOST(ctx.edi), le, w);
         ctx.edi += d;
     }
     ctx.ecx = 0;

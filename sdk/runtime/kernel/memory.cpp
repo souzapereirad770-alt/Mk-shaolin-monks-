@@ -1,6 +1,7 @@
 #include "kernel/memory.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -13,6 +14,12 @@
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#endif
+
+#if XBE_COMPACT_MEM
+namespace xbe {
+uint8_t* g_region[16];  // see cpu/x86_mem.h
+}
 #endif
 
 namespace mem {
@@ -28,6 +35,7 @@ static bool InPhysical(uint32_t va) {
            (va >= kWriteCombineBase && va < kWriteCombineBase + kPhysicalSize);
 }
 
+#if !XBE_COMPACT_MEM
 bool Init() {
     const uint64_t size = 1ull << 32;
 #ifdef _WIN32
@@ -70,6 +78,34 @@ bool Init() {
     LOGI("memory: guest space at %p", static_cast<void*>(g_base));
     return true;
 }
+#else
+// no 4 GB reservation: one block holding the 64 MB of RAM plus the user, system and stack windows. The physical
+// RAM shows at 0x80000000 and again at 0xF0000000, so both regions point at the same bytes.
+bool Init() {
+    const size_t phys = kPhysicalSize, user = kUserHigh, sys = kSystemSize, stk = kStackSize;
+    const size_t total = phys + user + sys + stk;
+    void* raw = std::malloc(total + 0x10000);
+    if (!raw) {
+        LOGE("memory: could not allocate %u MB for the guest space", unsigned(total >> 20));
+        return false;
+    }
+    uint8_t* b = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + 0xFFFF) & ~uintptr_t(0xFFFF));
+    std::memset(b, 0, total);  // the 4 GB build starts from zeroed pages too
+    uint8_t* phys_b = b;
+    uint8_t* user_b = phys_b + phys;
+    uint8_t* sys_b = user_b + user;
+    uint8_t* stk_b = sys_b + sys;
+    for (uint8_t*& r : xbe::g_region) r = nullptr;
+    xbe::g_region[kContiguousBase >> 28] = phys_b;
+    xbe::g_region[kWriteCombineBase >> 28] = phys_b;
+    xbe::g_region[0] = user_b;  // guest 0 .. kUserHigh
+    xbe::g_region[kSystemBase >> 28] = sys_b;
+    xbe::g_region[kStackBase >> 28] = stk_b;
+    g_base = user_b;  // only tells callers the space exists, translation goes through xbe::g_region
+    LOGI("memory: compact guest space, %u MB at %p", unsigned(total >> 20), static_cast<void*>(b));
+    return true;
+}
+#endif
 
 // page commit map, one byte per 4 KB page
 static std::vector<uint8_t> g_committed(0x100000, 0);
@@ -79,7 +115,11 @@ bool Commit(uint32_t va, uint32_t size) {
     uint32_t first = va & ~(kPage - 1);
     uint64_t end = (uint64_t(va) + size + kPage - 1) & ~uint64_t(kPage - 1);
     std::lock_guard<std::recursive_mutex> lock(g_lock);
-#ifdef _WIN32
+#if XBE_COMPACT_MEM
+    // pages are in the arena already, a fresh commit hands out zeroed pages as NtAllocateVirtualMemory does
+    for (uint64_t p = first; p < end; p += kPage)
+        if (!g_committed[size_t(p >> 12)]) std::memset(xbe::host(uint32_t(p)), 0, kPage);
+#elif defined(_WIN32)
     if (!VirtualAlloc(g_base + first, size_t(end - first), MEM_COMMIT, PAGE_READWRITE)) {
         LOGE("memory: commit %08X+%X failed", first, uint32_t(end - first));
         return false;
@@ -99,7 +139,9 @@ void Decommit(uint32_t va, uint32_t size) {
     uint32_t first = va & ~(kPage - 1);
     uint64_t end = (uint64_t(va) + size + kPage - 1) & ~uint64_t(kPage - 1);
     std::lock_guard<std::recursive_mutex> lock(g_lock);
-#ifdef _WIN32
+#if XBE_COMPACT_MEM
+    // nothing to give back, the pages are zeroed when committed again
+#elif defined(_WIN32)
     VirtualFree(g_base + first, size_t(end - first), MEM_DECOMMIT);
 #else
     madvise(g_base + first, size_t(end - first), MADV_DONTNEED);
@@ -356,7 +398,7 @@ uint32_t AllocContiguous(uint32_t size, uint32_t lowest, uint32_t highest, uint3
         return 0;
     }
     Commit(a, size);
-    std::memset(g_base + a, 0, size);
+    std::memset(XBE_HOST_B(g_base, a), 0, size);
     return a;
 }
 
@@ -374,7 +416,7 @@ uint32_t AllocSystem(uint32_t size, uint32_t align) {
     uint32_t a = g_system.Alloc(size, std::max<uint32_t>(align, 16), kSystemBase, kSystemBase + kSystemSize - 1, false);
     if (!a) return 0;
     Commit(a, size);
-    std::memset(g_base + a, 0, size);
+    std::memset(XBE_HOST_B(g_base, a), 0, size);
     return a;
 }
 

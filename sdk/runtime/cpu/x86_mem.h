@@ -16,6 +16,7 @@
 
 namespace xbe {
 
+inline uint8_t bswap(uint8_t v) { return v; }
 inline uint16_t bswap(uint16_t v) { return __builtin_bswap16(v); }
 inline uint32_t bswap(uint32_t v) { return __builtin_bswap32(v); }
 inline uint64_t bswap(uint64_t v) { return __builtin_bswap64(v); }
@@ -61,3 +62,22 @@ struct Ref {
 };
 
 }  // namespace xbe
+
+// ---- address translation -------------------------------------------------------------------------------------
+// Default: one flat 4 GB reservation, host = base + guest address (PC, Android).
+// XBE_COMPACT_MEM (PS3, which cannot reserve 4 GB): the guest space is a few small windows. The top four bits of
+// the guest address pick a window, the rest is the offset inside it. Regions with no window are null, so a stray
+// guest address faults at once instead of reading someone else's memory.
+#ifndef XBE_COMPACT_MEM
+#define XBE_COMPACT_MEM 0
+#endif
+#if XBE_COMPACT_MEM
+namespace xbe {
+extern uint8_t* g_region[16];  // filled in by mem::Init()
+inline uint8_t* host(uint32_t a) { return g_region[a >> 28] + (a & 0x0FFFFFFFu); }
+}  // namespace xbe
+#define XBE_HOST_B(b, a) (::xbe::host((uint32_t)(a)))
+#else
+#define XBE_HOST_B(b, a) ((b) + (uint32_t)(a))
+#endif
+#define XBE_HOST(a) XBE_HOST_B(base, a)  // generated code and cpu/ helpers: `base` is in scope

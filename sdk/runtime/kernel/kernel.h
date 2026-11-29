@@ -57,15 +57,15 @@ extern uint8_t* g_base;
 
 template <typename T>
 inline T& G(uint32_t va) {
-    return *reinterpret_cast<T*>(g_base + va);
+    return *reinterpret_cast<T*>(XBE_HOST_B(g_base, va));
 }
-inline uint32_t R32(uint32_t va) { return xbe::ld<uint32_t>(g_base + va); }
-inline void W32(uint32_t va, uint32_t v) { xbe::st<uint32_t>(g_base + va, v); }
-inline uint16_t R16(uint32_t va) { return xbe::ld<uint16_t>(g_base + va); }
-inline void W16(uint32_t va, uint16_t v) { xbe::st<uint16_t>(g_base + va, v); }
-inline uint64_t R64(uint32_t va) { return xbe::ld<uint64_t>(g_base + va); }
-inline void W64(uint32_t va, uint64_t v) { xbe::st<uint64_t>(g_base + va, v); }
-inline void* HostPtr(uint32_t va) { return g_base + va; }
+inline uint32_t R32(uint32_t va) { return xbe::ld<uint32_t>(XBE_HOST_B(g_base, va)); }
+inline void W32(uint32_t va, uint32_t v) { xbe::st<uint32_t>(XBE_HOST_B(g_base, va), v); }
+inline uint16_t R16(uint32_t va) { return xbe::ld<uint16_t>(XBE_HOST_B(g_base, va)); }
+inline void W16(uint32_t va, uint16_t v) { xbe::st<uint16_t>(XBE_HOST_B(g_base, va), v); }
+inline uint64_t R64(uint32_t va) { return xbe::ld<uint64_t>(XBE_HOST_B(g_base, va)); }
+inline void W64(uint32_t va, uint64_t v) { xbe::st<uint64_t>(XBE_HOST_B(g_base, va), v); }
+inline void* HostPtr(uint32_t va) { return XBE_HOST_B(g_base, va); }
 
 // ANSI_STRING / OBJECT_STRING: USHORT Length, USHORT MaximumLength, PCHAR Buffer
 std::string ReadAnsiString(uint32_t str);
