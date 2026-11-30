@@ -220,11 +220,11 @@ void Mana(uint32_t n, bool longest, bool full) {
             uint32_t rec = GuestMapped(character) ? R32(character + kRecordIndex) : 0xFFFFFFFF;
             uint32_t info = GuestMapped(character) ? R32(character + kCharacterInfo) : 0;
             uint32_t meter = GuestMapped(info) ? R32(info + kInfoMeter) : 0;
-            float most = GuestMapped(meter) ? G<float>(meter + kMeterMost) : -1;
+            float most = GuestMapped(meter) ? RF32(meter + kMeterMost) : -1;
             uint32_t at = profile ? PlayerRecord(profile, rec < 3 ? rec : 0) : 0;
             LOGI("mana diag n=%u profile=%08X char=%08X rec=%u info=%08X meter=%08X most=%g level=%d amount=%g", n,
                  profile, character, rec, info, meter, most, at ? int32_t(R32(at + kFatalityLevel)) : -1,
-                 at ? G<float>(at + kFatality) : -1.0f);
+                 at ? RF32(at + kFatality) : -1.0f);
         }
     }
     if (!profile || !GuestMapped(character)) return;
@@ -234,14 +234,14 @@ void Mana(uint32_t n, bool longest, bool full) {
     if (!GuestMapped(info)) return;
     uint32_t meter = R32(info + kInfoMeter);
     if (!GuestMapped(meter)) return;
-    float most = G<float>(meter + kMeterMost);
+    float most = RF32(meter + kMeterMost);
     if (!(most > 0 && most < 1000000)) return;
     uint32_t at = PlayerRecord(profile, record);
     if (longest && int32_t(R32(at + kFatalityLevel)) < kManaLevels) W32(at + kFatalityLevel, kManaLevels);
     int32_t level = int32_t(R32(at + kFatalityLevel));
     if (!full || level <= 0 || level > 100) return;
     float top = std::min(float(level) * most / kManaLevels, most);
-    if (G<float>(at + kFatality) < top) G<float>(at + kFatality) = top;
+    if (RF32(at + kFatality) < top) WF32(at + kFatality, top);
 }
 
 // The players' energy, the blue bar under the health that the specials (RT with a face button) spend: a table of
@@ -252,8 +252,9 @@ constexpr float kMostEnergy = 100.0f;
 void FullEnergy() {
     uint32_t count = R32(kEnergyCount);
     for (uint32_t i = 0; i < 2 && i < count; i++) {
-        float& energy = G<float>(kEnergyTable + i * kEnergyEntry);
-        if (energy >= 0 && energy < kMostEnergy) energy = kMostEnergy;
+        const uint32_t at = kEnergyTable + i * kEnergyEntry;
+        const float energy = RF32(at);
+        if (energy >= 0 && energy < kMostEnergy) WF32(at, kMostEnergy);
     }
 }
 
@@ -263,7 +264,7 @@ void OneHitKill() {
     if (!GuestMapped(bodies) || !GuestMapped(used) || count > 4096) return;
     uint32_t players[] = {R32(kPlayerObjects[0]), R32(kPlayerObjects[1])};
     for (uint32_t i = 0; i < count; i++) {
-        if (!G<uint16_t>(used + i * 2)) continue;
+        if (!R16(used + i * 2)) continue;
         uint32_t body = bodies + i * kBodySize;
         if (body == players[0] || body == players[1]) continue;
         int32_t health = int32_t(R32(body + kHealth)), most = int32_t(R32(body + kMaxHealth));

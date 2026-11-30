@@ -1,4 +1,4 @@
-# Port PS3: fases 1 a 3
+# Port PS3: fases 1 a 4
 
 Base: ShaolinMonks-Android 1.1.2 (SDK XboxXBE-Recomp). A memória do jogo continua em ordem x86 (little-endian).
 Num host big-endian (PPU do PS3) cada acesso troca os bytes uma vez, e o espaço de endereços é compacto.
@@ -21,9 +21,15 @@ Testes no PC: `bash sdk/harness/run_ps3_tests.sh` (9 builds, modos nativo e "com
   float de `GF`, double do `printf` do kernel, viewport/escala/Z do dispositivo D3D, transformações, material, luzes,
   constantes de vertex e pixel shader, definição do pixel shader.
 
+## Fase 4: código do jogo e verificação no Codespace
+- `src/d3d/d3d8.cpp` e `src/game/cheats.cpp` (os do jogo, não os do SDK) com as mesmas correções de float/dword.
+- `sdk/harness/build.sh` aceita `XFLAGS`; `sdk/harness/check_generated.sh` confere a sintaxe do código gerado em modo PS3.
+- Verificado no Codespace: as ferramentas compilam com o codegen alterado, o `default.xbe` (SHA-1 suportado) recompila
+  (27941 funções, 1,27 milhão de instruções) e a primeira partição do código gerado compila em modo PS3.
+
 ## Ainda não verificado
-- O codegen alterado (`codegen_int.cpp`, `codegen_fp.cpp`) e `xdk/d3d8.cpp` não foram compilados aqui: precisam do Zydis e do
-  `image_symbols.h`, que sai do recompilador a partir do `default.xbe`. Os outros arquivos alterados passam em `-fsyntax-only`.
+- As demais partições do código gerado, `xdk/d3d8.cpp` e os arquivos de `src/` em modo PS3: `bash sdk/harness/check_generated.sh`.
+- O jogo rodando em modo PS3 simulado no PC (harness headless com `XFLAGS="-DXBE_COMPACT_MEM -DXBE_FORCE_SWAP"`).
 - Nada foi compilado com o toolchain do PS3 (ps3dev) nem rodou num PS3 real.
 - No modo compacto não há falha de página: a guarda da pilha e o tratador de SIGSEGV de `app/main.cpp` não funcionam.
 
@@ -34,4 +40,5 @@ Testes no PC: `bash sdk/harness/run_ps3_tests.sh` (9 builds, modos nativo e "com
    para RSX e shaders do NV2A para RSX. Rede (`xnet.cpp`) pode ficar desligada.
 3. **Build**: CMake do PS3 (ps3dev), cortar SDL3/ImGui/toml++ ou trocar por equivalentes, C++20 no GCC do ps3dev.
 4. **Pipeline do jogo**: extrair o `default.xbe` do seu ISO, rodar o recompilador no Codespace e compilar o C++ gerado.
-5. **Primeiro marco**: executável PS3 que inicia o runtime e roda o jogo sem vídeo, só com log. Valida CPU, memória e threads.
+5. **Teste intermediário no PC**: harness headless em modo PS3 simulado, antes de tocar no PS3.
+6. **Primeiro marco**: executável PS3 que inicia o runtime e roda o jogo sem vídeo, só com log. Valida CPU, memória e threads.
