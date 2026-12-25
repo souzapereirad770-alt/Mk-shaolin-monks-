@@ -84,17 +84,38 @@ bool Init() {
 bool Init() {
     const size_t phys = kPhysicalSize, user = kUserHigh, sys = kSystemSize, stk = kStackSize;
     const size_t total = phys + user + sys + stk;
+    uint8_t *phys_b, *user_b, *sys_b, *stk_b;
+#if defined(__linux__) && !defined(XBE_COMPACT_NO_GUARD)
+    // host test builds: every window sits at the start of its own 256 MB reservation and the rest of it is
+    // inaccessible, so a guest access past a window faults on that very instruction instead of corrupting the heap
+    auto reserve = [](size_t window) -> uint8_t* {
+        void* p = mmap(nullptr, 0x10000000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (p == MAP_FAILED) return nullptr;
+        if (mprotect(p, window, PROT_READ | PROT_WRITE) != 0) return nullptr;
+        return static_cast<uint8_t*>(p);
+    };
+    phys_b = reserve(phys);
+    user_b = reserve(user);
+    sys_b = reserve(sys);
+    stk_b = reserve(stk);
+    if (!phys_b || !user_b || !sys_b || !stk_b) {
+        LOGE("memory: could not reserve the guest windows");
+        return false;
+    }
+#else
+    // PS3 and other hosts: one block, zeroed like the fresh pages of the 4 GB build
     void* raw = std::malloc(total + 0x10000);
     if (!raw) {
         LOGE("memory: could not allocate %u MB for the guest space", unsigned(total >> 20));
         return false;
     }
     uint8_t* b = reinterpret_cast<uint8_t*>((reinterpret_cast<uintptr_t>(raw) + 0xFFFF) & ~uintptr_t(0xFFFF));
-    std::memset(b, 0, total);  // the 4 GB build starts from zeroed pages too
-    uint8_t* phys_b = b;
-    uint8_t* user_b = phys_b + phys;
-    uint8_t* sys_b = user_b + user;
-    uint8_t* stk_b = sys_b + sys;
+    std::memset(b, 0, total);
+    phys_b = b;
+    user_b = phys_b + phys;
+    sys_b = user_b + user;
+    stk_b = sys_b + sys;
+#endif
     for (uint8_t*& r : xbe::g_region) r = nullptr;
     xbe::g_region[kContiguousBase >> 28] = phys_b;
     xbe::g_region[kWriteCombineBase >> 28] = phys_b;
@@ -102,7 +123,7 @@ bool Init() {
     xbe::g_region[kSystemBase >> 28] = sys_b;
     xbe::g_region[kStackBase >> 28] = stk_b;
     g_base = user_b;  // only tells callers the space exists, translation goes through xbe::g_region
-    LOGI("memory: compact guest space, %u MB at %p", unsigned(total >> 20), static_cast<void*>(b));
+    LOGI("memory: compact guest space, %u MB (phys %p user %p)", unsigned(total >> 20), static_cast<void*>(phys_b), static_cast<void*>(user_b));
     return true;
 }
 #endif

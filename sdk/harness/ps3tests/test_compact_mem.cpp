@@ -1,6 +1,6 @@
 // Host test of the compact guest address space (XBE_COMPACT_MEM): no 4 GB reservation, windows picked by the
 // top four bits of the guest address. Also runs with XBE_FORCE_SWAP, the way the PS3 build will.
-//   g++ -std=c++20 -O2 -DXBE_COMPACT_MEM [-DXBE_FORCE_SWAP] -I runtime harness/test_compact_mem.cpp runtime/kernel/memory.cpp -o t
+//   g++ -std=c++20 -O2 -DXBE_COMPACT_MEM [-DXBE_FORCE_SWAP] -I runtime harness/ps3tests/test_compact_mem.cpp runtime/kernel/memory.cpp -o t
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>

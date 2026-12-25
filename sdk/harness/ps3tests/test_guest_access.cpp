@@ -1,6 +1,6 @@
 // Host test of the kernel's guest accessors: floats, doubles, dword arrays, and the lock count / interlocked
 // patterns used by the critical section and Interlocked* exports. Compact windows, swapped, like the PS3 build.
-//   g++ -std=c++20 -O2 -DXBE_COMPACT_MEM -DXBE_FORCE_SWAP -pthread -I runtime harness/test_guest_access.cpp runtime/kernel/memory.cpp -o t
+//   g++ -std=c++20 -O2 -DXBE_COMPACT_MEM -DXBE_FORCE_SWAP -pthread -I runtime harness/ps3tests/test_guest_access.cpp runtime/kernel/memory.cpp -o t
 #include <cstdio>
 #include <thread>
 #include <vector>

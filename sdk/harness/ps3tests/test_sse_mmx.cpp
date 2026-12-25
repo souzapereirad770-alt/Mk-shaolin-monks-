@@ -1,6 +1,6 @@
 // Host test of the SSE and MMX lane helpers, with the snippets the recompiler emits for a few instructions.
 // Lane 0 is the low half whatever the host byte order, so every result below is the same native and swapped.
-//   g++ -std=c++20 -O2 [-DXBE_FORCE_SWAP] -I runtime harness/test_sse_mmx.cpp -o t && ./t
+//   g++ -std=c++20 -O2 [-DXBE_FORCE_SWAP] -I runtime harness/ps3tests/test_sse_mmx.cpp -o t && ./t
 #include <cstdio>
 #include <cstring>
 

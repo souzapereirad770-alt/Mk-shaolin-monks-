@@ -10,7 +10,7 @@ run() {
         echo "FAIL  $name"; head -8 "$T/log" "$T/out" 2>/dev/null; fail=1
     fi
 }
-H=sdk/harness; R=sdk/runtime
+H=sdk/harness/ps3tests; R=sdk/runtime
 run "memoria nativa"          -I $R $H/test_mem_swap.cpp
 run "memoria com swap"        -DXBE_FORCE_SWAP -I $R $H/test_mem_swap.cpp
 run "atomicos nativos"        -I $R $H/test_atomics.cpp

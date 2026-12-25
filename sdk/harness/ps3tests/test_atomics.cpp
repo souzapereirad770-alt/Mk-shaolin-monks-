@@ -1,5 +1,5 @@
 // Host test of the locked-instruction helpers (x86_al/cas/xchg/fadd/for/fand/fxor), native and swapped.
-//   g++ -std=c++20 -O2 [-DXBE_FORCE_SWAP] -pthread -I runtime harness/test_atomics.cpp -o t
+//   g++ -std=c++20 -O2 [-DXBE_FORCE_SWAP] -pthread -I runtime harness/ps3tests/test_atomics.cpp -o t
 #include <cstdio>
 #include <cstring>
 #include <thread>

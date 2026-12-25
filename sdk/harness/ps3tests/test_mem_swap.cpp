@@ -1,6 +1,6 @@
 // Host test of the guest memory access layer (runtime/cpu/x86_mem.h and the X86_MEM* macros).
-//   g++ -std=c++20 -O2 -I runtime -I runtime/cpu harness/test_mem_swap.cpp -o t && ./t            (native)
-//   g++ -std=c++20 -O2 -DXBE_FORCE_SWAP -I runtime -I runtime/cpu harness/test_mem_swap.cpp -o t && ./t
+//   g++ -std=c++20 -O2 -I runtime -I runtime/cpu harness/ps3tests/test_mem_swap.cpp -o t && ./t            (native)
+//   g++ -std=c++20 -O2 -DXBE_FORCE_SWAP -I runtime -I runtime/cpu harness/ps3tests/test_mem_swap.cpp -o t && ./t
 // The second build runs the swapping path on a little endian PC. There the bytes in memory come out big
 // endian, the opposite of the native build; on a big endian host (PS3) the same path gives little endian
 // bytes, which is what the game expects. So the test checks the byte order against the host, and that
