@@ -1,5 +1,7 @@
 #include "kernel/disc.h"
 
+#include "cpu/x86_mem.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -94,9 +96,9 @@ bool Disc::Open(const std::filesystem::path& path, std::string& error) {
             continue;
         base_ = base;
         uint32_t sector, size;
-        std::memcpy(&sector, volume + 0x14, 4);
-        std::memcpy(&size, volume + 0x18, 4);
-        std::memcpy(&time_, volume + 0x1C, 8);
+        sector = xbe::le32(volume + 0x14);
+        size = xbe::le32(volume + 0x18);
+        time_ = xbe::le64(volume + 0x1C);
         root_ = {{}, base + uint64_t(sector) * kSector, size, true, {}};
         if (!ReadDir(root_, 0)) {
             error = "its folders cannot be read";
@@ -122,11 +124,11 @@ bool Disc::ReadDir(Entry& dir, int depth) {
         seen[at / 4] = true;
         uint16_t left, right;
         uint32_t sector, size;
-        std::memcpy(&left, &table[at], 2);
-        std::memcpy(&right, &table[at + 2], 2);
+        left = xbe::le16(&table[at]);
+        right = xbe::le16(&table[at + 2]);
         if (left == 0xFFFF) continue;
-        std::memcpy(&sector, &table[at + 4], 4);
-        std::memcpy(&size, &table[at + 8], 4);
+        sector = xbe::le32(&table[at + 4]);
+        size = xbe::le32(&table[at + 8]);
         uint8_t attributes = table[at + 0xC], length = table[at + 0xD];
         if (at + kEntryHead + length > dir.size) continue;
         if (left) todo.push_back(uint32_t(left) * 4);
